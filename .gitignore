@@ -11,6 +11,17 @@ frontend/dist/
 backend-node/node_modules/
 backend-node/dist/
 
+# Infrastructure
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan            # saved plans (terraform plan -out=...), which can contain secrets
+crash.log
+crash.*.log         # Terraform crash dumps
+.terraformrc
+terraform.rc        # CLI config, which can hold API tokens
+
 # Catch-all, so a future rename can't commit dependencies again
 node_modules/
 .env
