@@ -1,15 +1,22 @@
 import os
 import subprocess
 import tempfile
+import resource
+
+MB = 1024 * 1024
 
 LANGUAGES = {
-    "python": {"file": "main.py", "cmd": ["python3", "-I", "main.py"]},
-    "javascript": {"file": "main.js", "cmd": ["node", "main.js"]},
+    "python": {"file": "main.py", "cmd": ["python3", "-I", "-u", "main.py"], "mem_bytes": 256 * MB},
+    "javascript": {"file": "main.js", "cmd": ["node", "--max-old-space-size=128", "main.js"], "mem_bytes": 1280 * MB},
 }
 
 MAX_CODE_CHARS = 10_000
 MAX_OUTPUT_CHARS = 2_000
 WALL_TIMEOUT_S = 10
+CPU_LIMIT_S = 5
+MAX_PROCS = 64
+MAX_FILE_BYTES = 1 * MB
+MAX_OPEN_FILES = 64
 
 CHILD_ENV_PATH = "/var/lang/bin:/usr/local/bin:/usr/bin:/bin"
 
@@ -27,9 +34,18 @@ def handler(event, context):
     if len(code) > MAX_CODE_CHARS:
         return {"error": f"code exceeds {MAX_CODE_CHARS} characters"}
 
-    # placeholder until code can be ran
-    return {"stdout": f"would run {len(code)} chars of {language}",
-            "stderr": "", "exitCode": 0, "timedOut": False}
+    return run_code(LANGUAGES[language], code)
+
+def make_limiter(mem_bytes):
+    def apply_limits():
+        resource.setrlimit(resource.RLIMIT_CPU, (CPU_LIMIT_S, CPU_LIMIT_S + 1))
+        resource.setrlimit(resource.RLIMIT_AS, (mem_bytes, mem_bytes))
+        resource.setrlimit(resource.RLIMIT_NPROC, (MAX_PROCS, MAX_PROCS))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_FILE_BYTES, MAX_FILE_BYTES))
+        resource.setrlimit(resource.RLIMIT_NOFILE, (MAX_OPEN_FILES, MAX_OPEN_FILES))
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    return apply_limits
+
 
 def run_code(spec, code):
     with tempfile.TemporaryDirectory(dir="/tmp") as workdir, \
@@ -48,6 +64,7 @@ def run_code(spec, code):
                 stdout=out,
                 stderr=err,
                 timeout=WALL_TIMEOUT_S,
+                preexec_fn=make_limiter(spec["mem_bytes"]),
             )
             exit_code, timed_out = proc.returncode, False
         except subprocess.TimeoutExpired:
